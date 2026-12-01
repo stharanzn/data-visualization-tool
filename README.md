@@ -100,13 +100,17 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and trade-offs, and
 ```
 pipeline/      build.py: parquet -> cleaned JSON + downscaled minimaps
 server/        upload API: app.py (HTTP), store.py (validation, storage, rebuilds)
-player_data/   raw parquet files and minimaps (input, as provided)
+player_data/   raw parquet files and minimaps (not committed: unzip player_data.zip here)
 site/          Next.js app; site/public/ holds the generated data the app loads
 ```
 
 ## Setup
 
 Requirements: Node.js 20+ and Python 3.10+.
+
+The raw data is not in the repo. The generated data in `site/public/` is, so the site runs
+without it. To rebuild the data, unzip the provided `player_data.zip` into the repo root so
+that `player_data/February_10/…` and `player_data/minimaps/` exist.
 
 ```bash
 # 1. Build the data bundle (only needed when player_data/ changes;
