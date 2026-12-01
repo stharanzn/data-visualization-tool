@@ -278,3 +278,149 @@
     opacity: 0.5;
   }
 }
+
+/* ---- tabs ---- */
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs button {
+  margin-bottom: -1px;
+  padding: 9px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.tabs button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.tabs .tabActive {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tabs button:disabled {
+  cursor: not-allowed;
+}
+
+/* ---- stored data ---- */
+
+.manage {
+  display: grid;
+  gap: 14px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th {
+  padding: 0 8px 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.table td {
+  padding: 7px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.table tfoot td {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.table .muted {
+  margin-left: 4px;
+}
+
+.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.actions .link {
+  margin-left: 6px;
+}
+
+.subtle,
+.danger {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  font-size: 12px;
+}
+
+.subtle:hover:not(:disabled) {
+  border-color: var(--death);
+  color: #ffb3b4;
+}
+
+.danger {
+  border-color: rgba(255, 77, 79, 0.6);
+  background: rgba(255, 77, 79, 0.15);
+  color: #ffb3b4;
+  font-weight: 600;
+}
+
+.danger:hover:not(:disabled) {
+  background: rgba(255, 77, 79, 0.25);
+}
+
+.subtle:disabled,
+.danger:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.dangerZone {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgba(255, 77, 79, 0.35);
+  border-radius: var(--radius);
+}
+
+.dangerZone h3 {
+  color: #ffb3b4;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.clearRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.clearRow input {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.clearRow .danger {
+  padding: 6px 12px;
+}

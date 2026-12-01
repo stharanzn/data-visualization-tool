@@ -23,7 +23,13 @@ export interface ServerStatus {
   /** Files were stored but no rebuild has been asked for yet. */
   pending: boolean;
   lastBuild: BuildResult | null;
-  current: { generatedAt: string; days: string[]; stats: Record<string, unknown> } | null;
+  current: {
+    generatedAt: string;
+    days: string[];
+    stats: Record<string, unknown>;
+    /** Matches in the live data per ISO day. */
+    matchesPerDay: Record<string, number>;
+  } | null;
   /** Stored .nakama-0 files per ISO day. */
   storedFiles: Record<string, number>;
 }
@@ -72,9 +78,36 @@ export async function getStatus(): Promise<ServerStatus> {
   return body as ServerStatus;
 }
 
-export async function checkPassword(token: string): Promise<void> {
-  const res = await fetch(url("/api/login"), { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+export interface RemoveResponse extends ServerStatus {
+  removedFiles: number;
+  remainingFiles: number;
+}
+
+/** Delete every stored file of one day; the server rebuilds without it (or goes empty if it was the last day). */
+export async function deleteDay(day: string): Promise<RemoveResponse> {
+  const res = await fetch(url(`/api/days/${encodeURIComponent(day)}`), { method: "DELETE" });
   if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
+/** Delete all stored match files and the built data. */
+export async function clearAll(): Promise<RemoveResponse> {
+  const res = await fetch(url("/api/clear"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirm: "DELETE" }),
+  });
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
+/** Poll until no build is running or queued; returns the final status. */
+export async function waitForBuild(intervalMs = 1500): Promise<ServerStatus> {
+  for (;;) {
+    await new Promise((r) => setTimeout(r, intervalMs));
+    const s = await getStatus();
+    if (!s.building && !s.queued) return s;
+  }
 }
 
 export interface UploadItem {
@@ -85,7 +118,6 @@ export interface UploadItem {
 
 /** One multipart request. XHR rather than fetch so upload progress can be reported. */
 export function uploadBatch(
-  token: string,
   items: UploadItem[],
   opts: { day: string | null; build: boolean; onProgress: (loaded: number, total: number) => void },
 ): Promise<UploadResponse> {
@@ -100,7 +132,6 @@ export function uploadBatch(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url("/api/upload"));
-    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = (e) => e.lengthComputable && opts.onProgress(e.loaded, e.total);
     xhr.onerror = () => reject(new ApiError("Network error while uploading", 0));
     xhr.onload = () => {

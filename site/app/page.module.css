@@ -85,6 +85,12 @@
   text-align: center;
 }
 
+.emptyTitle {
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 650;
+}
+
 .center code {
   font-family: var(--mono);
   font-size: 12px;

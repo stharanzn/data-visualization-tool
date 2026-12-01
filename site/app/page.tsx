@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import MapCanvas from "@/components/MapCanvas";
 import Sidebar from "@/components/Sidebar";
 import Timeline from "@/components/Timeline";
-import UploadPanel from "@/components/UploadPanel";
+import UploadPanel, { type DataTab } from "@/components/UploadPanel";
 import { asset, formatDay, shortId } from "@/lib/format";
 import type { DataIndex, JourneyEvent, Layers, MapData, MapId, TimeState } from "@/lib/types";
 import styles from "./page.module.css";
@@ -24,9 +24,18 @@ const DEFAULT_LAYERS: Layers = {
 const DEFAULT_TIME: TimeState = { mode: "full", t: 0, playing: false, speed: 8, trail: 60 };
 
 // index.json is always revalidated (uploads replace it); map bundles are versioned by index.generatedAt.
+class HttpError extends Error {
+  constructor(
+    url: string,
+    readonly status: number,
+  ) {
+    super(`${url} → HTTP ${status}`);
+  }
+}
+
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: "no-cache" });
-  if (!res.ok) throw new Error(`${url} → HTTP ${res.status}`);
+  if (!res.ok) throw new HttpError(url, res.status);
   return (await res.json()) as T;
 }
 
@@ -39,6 +48,8 @@ function dayRange(days: string[]): string {
 export default function Home() {
   const [index, setIndex] = useState<DataIndex | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** No data built yet (fresh server): offer an upload instead of an error. */
+  const [noData, setNoData] = useState(false);
   const [mapId, setMapId] = useState<MapId>(DEFAULT_MAP);
   const [day, setDay] = useState("all");
   const [matchId, setMatchId] = useState<string | null>(null);
@@ -47,6 +58,7 @@ export default function Home() {
   const [time, setTime] = useState<TimeState>(DEFAULT_TIME);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState<DataTab>("upload");
 
   // Load the index once, then restore map / day / match from the URL so views are shareable.
   useEffect(() => {
@@ -64,7 +76,11 @@ export default function Home() {
         setDay(wantedDay && idx.days.includes(wantedDay) ? wantedDay : "all");
         setMatchId(found ? found.id : null);
       })
-      .catch((e) => alive && setError(String(e)));
+      .catch((e) => {
+        if (!alive) return;
+        if (e instanceof HttpError && e.status === 404) setNoData(true);
+        else setError(String(e));
+      });
     return () => {
       alive = false;
     };
@@ -93,15 +109,32 @@ export default function Home() {
     window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
   }, [index, mapId, day, matchId]);
 
-  /** Reload after an upload: new index, drop cached map bundles, keep the selection where it still exists. */
+  /**
+   * Reload after an upload or delete: new index, drop cached map bundles, keep the selection where it
+   * still exists. A 404 means the data was cleared, so the page switches to the upload screen.
+   */
   const reloadData = useCallback(async () => {
-    const idx = await getJson<DataIndex>(asset("/data/index.json"));
+    let idx: DataIndex;
+    try {
+      idx = await getJson<DataIndex>(asset("/data/index.json"));
+    } catch (e) {
+      if (!(e instanceof HttpError && e.status === 404)) throw e;
+      setCache({});
+      setNoData(true);
+      return;
+    }
     setCache({});
+    setNoData(false);
+    setError(null);
     setIndex(idx);
     setDay((d) => (d === "all" || idx.days.includes(d) ? d : "all"));
     setMatchId((m) => (m && idx.matches.some((x) => x.id === m) ? m : null));
   }, []);
   const closeUpload = useCallback(() => setUploadOpen(false), []);
+  const openPanel = (tab: DataTab) => {
+    setPanelTab(tab);
+    setUploadOpen(true);
+  };
 
   /** Change the selection and rewind the timeline. */
   const choose = (patch: { map?: MapId; day?: string; match?: string | null }) => {
@@ -165,6 +198,26 @@ export default function Home() {
     return s;
   }, [journeys]);
 
+  // Rendered as the second child of every screen below, so the dialog stays open (and keeps its
+  // state) when a delete or upload switches between the map and the "no data" screen.
+  const panel = uploadOpen ? <UploadPanel initialTab={panelTab} onClose={closeUpload} onDataChanged={reloadData} /> : null;
+
+  if (noData) {
+    return (
+      <>
+        <div className={styles.center}>
+          <h1 className={styles.emptyTitle}>No match data yet</h1>
+          <p>Upload a player_data folder, day folders, .nakama-0 files or a .zip to build the maps.</p>
+          <p>
+            <button className={styles.uploadBtn} onClick={() => openPanel("upload")}>
+              Upload data
+            </button>
+          </p>
+        </div>
+        {panel}
+      </>
+    );
+  }
   if (error) {
     return (
       <div className={styles.center}>
@@ -176,67 +229,68 @@ export default function Home() {
   if (!index || !cfg) return <div className={styles.center}>Loading…</div>;
 
   return (
-    <div className={styles.app}>
-      <header className={styles.header}>
-        <div className={styles.brand}>
-          <h1>LILA BLACK · Player Journeys</h1>
-          <p className={styles.tagline}>
-            {cfg.name} · {day === "all" ? dayRange(index.days) : formatDay(day)} ·{" "}
-            {selected ? `match ${shortId(selected.id)}` : `${matches.length} matches`}
-          </p>
-        </div>
-        <ul className={styles.stats}>
-          <li>
-            <b>{stats.humans}</b> humans
-          </li>
-          <li>
-            <b>{stats.bots}</b> bots
-          </li>
-          <li>
-            <b>{stats.kills}</b> kills
-          </li>
-          <li>
-            <b>{stats.deaths}</b> deaths
-          </li>
-          <li>
-            <b>{stats.storm}</b> storm
-          </li>
-          <li>
-            <b>{stats.loot}</b> loot
-          </li>
-        </ul>
-        <button className={styles.uploadBtn} onClick={() => setUploadOpen(true)}>
-          Upload data
-        </button>
-        <button className={styles.filtersBtn} onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen}>
-          {filtersOpen ? "Hide filters" : "Filters"}
-        </button>
-      </header>
+    <>
+      <div className={styles.app}>
+        <header className={styles.header}>
+          <div className={styles.brand}>
+            <h1>LILA BLACK · Player Journeys</h1>
+            <p className={styles.tagline}>
+              {cfg.name} · {day === "all" ? dayRange(index.days) : formatDay(day)} ·{" "}
+              {selected ? `match ${shortId(selected.id)}` : `${matches.length} matches`}
+            </p>
+          </div>
+          <ul className={styles.stats}>
+            <li>
+              <b>{stats.humans}</b> humans
+            </li>
+            <li>
+              <b>{stats.bots}</b> bots
+            </li>
+            <li>
+              <b>{stats.kills}</b> kills
+            </li>
+            <li>
+              <b>{stats.deaths}</b> deaths
+            </li>
+            <li>
+              <b>{stats.storm}</b> storm
+            </li>
+            <li>
+              <b>{stats.loot}</b> loot
+            </li>
+          </ul>
+          <button className={styles.uploadBtn} onClick={() => openPanel("upload")}>
+            Upload / manage data
+          </button>
+          <button className={styles.filtersBtn} onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen}>
+            {filtersOpen ? "Hide filters" : "Filters"}
+          </button>
+        </header>
 
-      <Sidebar
-        index={index}
-        mapId={mapId}
-        day={day}
-        matchId={matchId}
-        matches={matches}
-        layers={layers}
-        open={filtersOpen}
-        onMap={(m) => choose({ map: m })}
-        onDay={(d) => choose({ day: d })}
-        onMatch={(m) => {
-          choose({ match: m });
-          setFiltersOpen(false);
-        }}
-        onLayers={setLayers}
-      />
+        <Sidebar
+          index={index}
+          mapId={mapId}
+          day={day}
+          matchId={matchId}
+          matches={matches}
+          layers={layers}
+          open={filtersOpen}
+          onMap={(m) => choose({ map: m })}
+          onDay={(d) => choose({ day: d })}
+          onMatch={(m) => {
+            choose({ match: m });
+            setFiltersOpen(false);
+          }}
+          onLayers={setLayers}
+        />
 
-      <main className={styles.main}>
-        <MapCanvas cfg={cfg} journeys={journeys} links={links} layers={layers} time={time} loading={!data} />
-      </main>
+        <main className={styles.main}>
+          <MapCanvas cfg={cfg} journeys={journeys} links={links} layers={layers} time={time} loading={!data} />
+        </main>
 
-      <Timeline time={time} setTime={setTime} maxT={maxT} events={tickEvents} />
-
-      {uploadOpen && <UploadPanel onClose={closeUpload} onDataChanged={reloadData} />}
-    </div>
+        <Timeline time={time} setTime={setTime} maxT={maxT} events={tickEvents} />
+      </div>
+      {panel}
+    </>
   );
 }

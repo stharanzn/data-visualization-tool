@@ -220,15 +220,76 @@ def store_uploads(cfg: Config, uploads: Iterable[tuple[BinaryIO, str]], fallback
     return results
 
 
+def day_dirs(cfg: Config) -> dict[str, list[Path]]:
+    """Day folders per ISO day. Lists, because 'February_5' and 'February_05' are the same day."""
+    out: dict[str, list[Path]] = {}
+    if not cfg.data_dir.is_dir():
+        return out
+    for folder in sorted(cfg.data_dir.iterdir()):
+        m = DAY_FOLDER.match(folder.name)
+        if not (folder.is_dir() and m and m.group(1).lower() in MONTHS):
+            continue
+        try:
+            iso = date(cfg.year, MONTHS[m.group(1).lower()], int(m.group(2))).isoformat()
+        except ValueError:
+            continue
+        out.setdefault(iso, []).append(folder)
+    return out
+
+
 def file_counts(cfg: Config) -> dict[str, int]:
     """Stored .nakama-0 files per ISO day."""
-    counts: dict[str, int] = {}
-    if not cfg.data_dir.is_dir():
-        return counts
-    for folder in sorted(cfg.data_dir.iterdir()):
-        if folder.is_dir() and day_folder_from_path(f"{folder.name}/x", cfg.year) == folder.name:
-            counts[folder_to_iso(folder.name, cfg.year)] = sum(1 for f in folder.iterdir() if f.name.endswith(".nakama-0"))
-    return counts
+    return {
+        iso: sum(1 for d in dirs for f in d.iterdir() if f.name.endswith(".nakama-0"))
+        for iso, dirs in day_dirs(cfg).items()
+    }
+
+
+# ---------------------------------------------------------------- removing data
+
+
+class NotFound(Exception):
+    pass
+
+
+class Busy(Exception):
+    pass
+
+
+def _trash(cfg: Config, path: Path) -> None:
+    """Rename out of the way first (atomic, so a build never sees a half-deleted folder), then delete."""
+    trash = cfg.root / ".trash"
+    trash.mkdir(exist_ok=True)
+    dest = trash / f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')}-{path.name}"
+    os.rename(path, dest)
+    shutil.rmtree(dest, ignore_errors=True)
+
+
+def remove_day(cfg: Config, iso: str) -> int:
+    """Delete every stored file of one day. Returns how many .nakama-0 files were removed."""
+    dirs = day_dirs(cfg).get(iso)
+    if not dirs:
+        raise NotFound(f"No stored files for {iso}")
+    removed = sum(1 for d in dirs for f in d.iterdir() if f.name.endswith(".nakama-0"))
+    for d in dirs:
+        _trash(cfg, d)
+    return removed
+
+
+def remove_all_days(cfg: Config) -> int:
+    """Delete every day folder. minimaps/ and anything else that is not a day folder stays."""
+    removed = 0
+    for iso in list(day_dirs(cfg)):
+        removed += remove_day(cfg, iso)
+    return removed
+
+
+def clear_built(cfg: Config) -> None:
+    """Take the built data offline: the site then shows its "No match data yet" screen."""
+    if cfg.current.is_symlink() or cfg.current.exists():
+        cfg.current.unlink()
+    if cfg.releases.is_dir():
+        _trash(cfg, cfg.releases)
 
 
 # ---------------------------------------------------------------- builds
@@ -321,6 +382,47 @@ class Builder:
                 self._building = False
                 return
 
+    def _exclusive(self, op):
+        """Run op() while no build can run, so a build in progress cannot bring deleted data back.
+        Uploads that arrive meanwhile queue a build, which starts as soon as op() is done."""
+        with self._lock:
+            if self._building:
+                raise Busy("A rebuild is in progress. Try again when it has finished.")
+            self._building = True
+        try:
+            return op()
+        finally:
+            with self._lock:
+                run_queued = self._queued
+                self._queued = False
+                if not run_queued:
+                    self._building = False
+            if run_queued:
+                threading.Thread(target=self._run, daemon=True).start()
+
+    def delete_day(self, iso: str) -> dict:
+        def op() -> dict:
+            removed = remove_day(self.cfg, iso)
+            remaining = sum(file_counts(self.cfg).values())
+            if remaining == 0:
+                clear_built(self.cfg)
+            return {"removedFiles": removed, "remainingFiles": remaining}
+
+        result = self._exclusive(op)
+        if result["remainingFiles"]:
+            self.request()  # rebuild without the deleted day
+        return result
+
+    def clear_all(self) -> dict:
+        def op() -> dict:
+            removed = remove_all_days(self.cfg)
+            clear_built(self.cfg)
+            with self._lock:
+                self._dirty = False
+            return {"removedFiles": removed, "remainingFiles": 0}
+
+        return self._exclusive(op)
+
     def status(self) -> dict:
         with self._lock:
             state = {"building": self._building, "queued": self._queued, "pending": self._dirty, "lastBuild": self._last}
@@ -328,7 +430,11 @@ class Builder:
         index = self.cfg.current / "data" / "index.json"
         if index.is_file():
             idx = json.loads(index.read_text())
-            current = {"generatedAt": idx.get("generatedAt"), "days": idx.get("days", []), "stats": idx.get("stats", {})}
+            per_day: dict[str, int] = {}
+            for m in idx.get("matches", []):
+                per_day[m["day"]] = per_day.get(m["day"], 0) + 1
+            current = {"generatedAt": idx.get("generatedAt"), "days": idx.get("days", []),
+                       "stats": idx.get("stats", {}), "matchesPerDay": per_day}
         return {**state, "current": current, "storedFiles": file_counts(self.cfg)}
 
 
