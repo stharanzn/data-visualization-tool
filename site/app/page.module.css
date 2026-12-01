@@ -1,0 +1,129 @@
+.app {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "header header"
+    "sidebar main"
+    "sidebar timeline";
+  height: 100dvh;
+}
+
+.header {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.brand h1 {
+  font-size: 15px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.tagline {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stats {
+  list-style: none;
+  padding: 0;
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stats b {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.uploadBtn {
+  flex: none;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.uploadBtn:hover {
+  border-color: var(--accent);
+}
+
+.filtersBtn {
+  display: none;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.main {
+  grid-area: main;
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+}
+
+.center {
+  height: 100dvh;
+  display: grid;
+  place-content: center;
+  gap: 8px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.center code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+@media (max-width: 860px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "header"
+      "sidebar"
+      "main"
+      "timeline";
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .header {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 10px 12px;
+  }
+
+  .stats {
+    order: 3;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .uploadBtn {
+    margin-left: auto;
+  }
+
+  .filtersBtn {
+    display: inline-block;
+  }
+
+  .main {
+    min-height: 56vh;
+  }
+}
